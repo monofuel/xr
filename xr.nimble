@@ -6,6 +6,6 @@ license     = "MIT"
 srcDir = "src"
 
 requires "nim >= 2.0.0"
-requires "vmath >= 2.0.0"
-requires "windy >= 0.4.4"
+requires "vmath >= 3.0.0"
+requires "windy >= 0.5.0"
 requires "opengl >= 1.2.9"
