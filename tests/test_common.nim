@@ -158,3 +158,87 @@ block:
     )
     sym = symFov.toProjectionMat4(nearZ, farZ)
   doAssert abs(sym[2, 0]) < tol
+
+# xrShouldRunFrameLoop
+block:
+  doAssert xrShouldRunFrameLoop(xrSessionStateReady)
+  doAssert xrShouldRunFrameLoop(xrSessionStateSynchronized)
+  doAssert xrShouldRunFrameLoop(xrSessionStateVisible)
+  doAssert xrShouldRunFrameLoop(xrSessionStateFocused)
+  doAssert not xrShouldRunFrameLoop(xrSessionStateUnknown)
+  doAssert not xrShouldRunFrameLoop(xrSessionStateIdle)
+  doAssert not xrShouldRunFrameLoop(xrSessionStateStopping)
+  doAssert not xrShouldRunFrameLoop(xrSessionStateLossPending)
+  doAssert not xrShouldRunFrameLoop(xrSessionStateExiting)
+
+# xrShouldRenderEyes
+block:
+  doAssert not xrShouldRenderEyes(xrSessionStateUnknown)
+  doAssert not xrShouldRenderEyes(xrSessionStateIdle)
+  doAssert not xrShouldRenderEyes(xrSessionStateReady)
+  doAssert not xrShouldRenderEyes(xrSessionStateSynchronized)
+  doAssert xrShouldRenderEyes(xrSessionStateVisible)
+  doAssert xrShouldRenderEyes(xrSessionStateFocused)
+  doAssert not xrShouldRenderEyes(xrSessionStateStopping)
+  doAssert not xrShouldRenderEyes(xrSessionStateLossPending)
+  doAssert not xrShouldRenderEyes(xrSessionStateExiting)
+
+# xrIsTerminal
+block:
+  doAssert not xrIsTerminal(xrSessionStateUnknown)
+  doAssert not xrIsTerminal(xrSessionStateIdle)
+  doAssert not xrIsTerminal(xrSessionStateReady)
+  doAssert not xrIsTerminal(xrSessionStateSynchronized)
+  doAssert not xrIsTerminal(xrSessionStateVisible)
+  doAssert not xrIsTerminal(xrSessionStateFocused)
+  doAssert not xrIsTerminal(xrSessionStateStopping)
+  doAssert xrIsTerminal(xrSessionStateLossPending)
+  doAssert xrIsTerminal(xrSessionStateExiting)
+
+# isLossCode
+block:
+  doAssert isLossCode(xrErrorSessionLost)
+  doAssert isLossCode(xrErrorInstanceLost)
+  doAssert not isLossCode(xrSuccess)
+  doAssert not isLossCode(xrSessionLossPending)
+  doAssert not isLossCode(xrErrorRuntimeFailure)
+  doAssert not isLossCode(xrErrorRuntimeUnavailable)
+
+# isLossCode over raw results, including codes XrResultCode does not name.
+# Extension results live far outside the enum's range, so the raw overload has
+# to answer without ever converting.
+block:
+  doAssert isLossCode(-17'i32)
+  doAssert isLossCode(-13'i32)
+  doAssert not isLossCode(0'i32)
+  doAssert not isLossCode(4'i32) # XR_EVENT_UNAVAILABLE
+  doAssert not isLossCode(-43'i32) # unnamed hole in XrResultCode
+  doAssert not isLossCode(-1000101000'i32) # extension-specific result
+
+# markXrLost / xrLost / clearXrLost latch
+block:
+  clearXrLost()
+  doAssert not xrLost()
+  markXrLost()
+  doAssert xrLost()
+  markXrLost()
+  doAssert xrLost()
+  clearXrLost()
+  doAssert not xrLost()
+
+# Synthetic session-state transition walk
+block:
+  let walk = [
+    (xrSessionStateIdle, false, false),
+    (xrSessionStateReady, true, false),
+    (xrSessionStateSynchronized, true, false),
+    (xrSessionStateVisible, true, true),
+    (xrSessionStateFocused, true, true),
+    (xrSessionStateVisible, true, true),
+    (xrSessionStateSynchronized, true, false),
+    (xrSessionStateStopping, false, false),
+    (xrSessionStateIdle, false, false),
+  ]
+  for (state, expectFrame, expectRender) in walk:
+    doAssert xrShouldRunFrameLoop(state) == expectFrame
+    doAssert xrShouldRenderEyes(state) == expectRender

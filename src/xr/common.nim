@@ -5,6 +5,10 @@ import vmath
 type
   XrError* = object of ValueError
 
+  XrLostError* = object of XrError
+    ## Raised when the runtime reported XR_ERROR_SESSION_LOST or
+    ## XR_ERROR_INSTANCE_LOST. The embedder must tear down and may retry later.
+
   XrResultCode* = enum
     xrSuccess = 0
     xrTimeoutExpired = 1
@@ -182,3 +186,47 @@ proc toProjectionMat4*(fov: XrFovf, nearZ, farZ: float32): Mat4 =
 
 proc isSuccess*(code: XrResultCode): bool =
   code.int >= 0
+
+proc xrShouldRunFrameLoop*(state: XrSessionState): bool =
+  ## True for ready/synchronized/visible/focused. Per the OpenXR 1.1 session
+  ## lifecycle, once xrBeginSession succeeds the application must keep calling
+  ## xrWaitFrame/xrBeginFrame/xrEndFrame in these states even when it renders nothing.
+  state in {xrSessionStateReady, xrSessionStateSynchronized,
+            xrSessionStateVisible, xrSessionStateFocused}
+
+proc xrShouldRenderEyes*(state: XrSessionState): bool =
+  ## True only for visible and focused: the states where submitted layers
+  ## actually reach the display.
+  state in {xrSessionStateVisible, xrSessionStateFocused}
+
+proc xrIsTerminal*(state: XrSessionState): bool =
+  ## True for lossPending and exiting: the session is over and the embedder
+  ## must destroy it.
+  state in {xrSessionStateLossPending, xrSessionStateExiting}
+
+proc isLossCode*(code: int32): bool =
+  ## True for XR_ERROR_SESSION_LOST (-17) and XR_ERROR_INSTANCE_LOST (-13).
+  ## Takes the raw result so it stays safe for the codes this enum does not
+  ## name: runtimes also return extension-specific results far outside
+  ## XrResultCode's range, and converting one of those to the enum is a
+  ## RangeDefect waiting for the worst possible moment.
+  code == xrErrorSessionLost.int32 or code == xrErrorInstanceLost.int32
+
+proc isLossCode*(code: XrResultCode): bool =
+  ## Enum overload of the raw-result predicate above.
+  isLossCode(code.int32)
+
+var
+  xrLostFlag: bool
+
+proc markXrLost*() =
+  ## Latch: the runtime lost the session or instance.
+  xrLostFlag = true
+
+proc clearXrLost*() =
+  ## Clear the loss latch (called by initXr / closeXr).
+  xrLostFlag = false
+
+proc xrLost*(): bool =
+  ## Read the loss latch.
+  xrLostFlag

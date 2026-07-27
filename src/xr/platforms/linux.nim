@@ -61,123 +61,186 @@ var
   aimSpaces: array[2, XrSpace]
   actionsAttached: bool
 
-proc initXr*(appName: string) =
-  ## Initialize OpenXR. Call after windy's makeContextCurrent.
-  ## Uses glXGetCurrent* to extract the active OpenGL context info.
+proc teardownXrState() =
+  ## Destroy everything this module creates, reverse creation order.
+  ## Never raises; each handle is guarded and every runtime result discarded.
+  for i in 0 .. 1:
+    if uint64(gripSpaces[i]) != XR_NULL_HANDLE:
+      discard xrDestroySpace(gripSpaces[i])
+      gripSpaces[i] = XrSpace(XR_NULL_HANDLE)
+    if uint64(aimSpaces[i]) != XR_NULL_HANDLE:
+      discard xrDestroySpace(aimSpaces[i])
+      aimSpaces[i] = XrSpace(XR_NULL_HANDLE)
 
-  # Create instance with OpenGL extension
-  var appInfo: XrApplicationInfo
-  appInfo.applicationName.setString(appName)
-  appInfo.applicationVersion = 1
-  appInfo.engineName.setString("xr.nim")
-  appInfo.engineVersion = 1
-  appInfo.apiVersion = XR_CURRENT_API_VERSION
+  if uint64(actionSet) != XR_NULL_HANDLE:
+    discard xrDestroyActionSet(actionSet)
+    actionSet = XrActionSet(XR_NULL_HANDLE)
+  actionsAttached = false
+  gripPoseAction = XrAction(XR_NULL_HANDLE)
+  aimPoseAction = XrAction(XR_NULL_HANDLE)
+  triggerValueAction = XrAction(XR_NULL_HANDLE)
+  triggerClickAction = XrAction(XR_NULL_HANDLE)
+  squeezeValueAction = XrAction(XR_NULL_HANDLE)
+  squeezeClickAction = XrAction(XR_NULL_HANDLE)
+  thumbstickAction = XrAction(XR_NULL_HANDLE)
+  thumbstickClickAction = XrAction(XR_NULL_HANDLE)
+  buttonAAction = XrAction(XR_NULL_HANDLE)
+  buttonBAction = XrAction(XR_NULL_HANDLE)
+  menuClickAction = XrAction(XR_NULL_HANDLE)
 
-  var extensions = [cstring"XR_KHR_opengl_enable"]
-  var createInfo = XrInstanceCreateInfo(
-    `type`: XR_TYPE_INSTANCE_CREATE_INFO,
-    applicationInfo: appInfo,
-    enabledExtensionCount: 1,
-    enabledExtensionNames: addr extensions[0],
-  )
+  if uint64(appSpace) != XR_NULL_HANDLE:
+    discard xrDestroySpace(appSpace)
+    appSpace = XrSpace(XR_NULL_HANDLE)
 
-  checkXr xrCreateInstance(addr createInfo, addr instance)
+  for i in 0 ..< swapchains.len:
+    if uint64(swapchains[i].swapchain) != XR_NULL_HANDLE:
+      discard xrDestroySwapchain(swapchains[i].swapchain)
 
-  # Load extension functions
-  loadOpenGLExtension(instance)
+  if framebuffers.len > 0:
+    glDeleteFramebuffers(GLsizei(framebuffers.len), addr framebuffers[0])
+  if depthBuffers.len > 0:
+    glDeleteRenderbuffers(GLsizei(depthBuffers.len), addr depthBuffers[0])
 
-  # Get system (HMD)
-  var sysGetInfo = XrSystemGetInfo(
-    `type`: XR_TYPE_SYSTEM_GET_INFO,
-    formFactor: xrFormFactorHeadMountedDisplay.int32,
-  )
-  checkXr xrGetSystem(instance, addr sysGetInfo, addr systemId)
+  swapchains = @[]
+  configViews = @[]
+  framebuffers = @[]
+  depthBuffers = @[]
 
-  # Check OpenGL graphics requirements (required before session creation)
-  var graphicsReqs = XrGraphicsRequirementsOpenGLKHR(
-    `type`: XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_KHR,
-  )
-  checkXr xrGetOpenGLGraphicsRequirementsKHR(instance, systemId, addr graphicsReqs)
-
-  # Get current OpenGL context from GLX
-  let glxCtx = glXGetCurrentContext()
-  let glxDisplay = glXGetCurrentDisplay()
-  let glxDrawable = glXGetCurrentDrawable()
-
-  if glxCtx == nil:
-    raise XrError.newException("No current OpenGL context. Call window.makeContextCurrent() first.")
-  if glxDisplay == nil:
-    raise XrError.newException("No current X11 display")
-
-  # Query visualid from the current drawable's window attributes
-  var windowAttrs: XWindowAttributes
-  discard XGetWindowAttributes(glxDisplay, culong(glxDrawable), addr windowAttrs)
-
-  # Get the GLXFBConfig for the current context
-  var fbConfigId: int32
-  discard glXQueryContext(glxDisplay, glxCtx, GLX_FBCONFIG_ID, addr fbConfigId)
-
-  var screenNum: int32
-  discard glXQueryContext(glxDisplay, glxCtx, GLX_SCREEN, addr screenNum)
-
-  # Find matching FBConfig
-  var numConfigs: int32
-  let configs = glXGetFBConfigs(glxDisplay, screenNum, addr numConfigs)
-  var fbConfig: ptr GLXFBConfig = nil
-  if configs != nil:
-    for i in 0 ..< numConfigs:
-      let cfgPtr = cast[ptr ptr GLXFBConfig](cast[uint64](configs) + uint64(i) * uint64(sizeof(pointer)))
-      var thisId: int32
-      discard glXGetFBConfigAttrib(glxDisplay, cfgPtr[], GLX_FBCONFIG_ID, addr thisId)
-      if thisId == fbConfigId:
-        fbConfig = cfgPtr[]
-        break
-    discard XFree(configs)
-
-  # Query visualid from fbconfig
-  var visualId: int32
-  if fbConfig != nil:
-    discard glXGetFBConfigAttrib(glxDisplay, fbConfig, GLX_VISUAL_ID, addr visualId)
-
-  # Create session with OpenGL binding
-  var graphicsBinding = XrGraphicsBindingOpenGLXlibKHR(
-    `type`: XR_TYPE_GRAPHICS_BINDING_OPENGL_XLIB_KHR,
-    xDisplay: glxDisplay,
-    visualid: uint32(visualId),
-    glxFBConfig: fbConfig,
-    glxDrawable: glxDrawable,
-    glxContext: glxCtx,
-  )
-  var sessionCreateInfo = XrSessionCreateInfo(
-    `type`: XR_TYPE_SESSION_CREATE_INFO,
-    next: addr graphicsBinding,
-    systemId: systemId,
-  )
-  checkXr xrCreateSession(instance, addr sessionCreateInfo, addr session)
-
-proc closeXr*() =
-  ## Tear down OpenXR session and instance.
   if uint64(session) != XR_NULL_HANDLE:
     if sessionRunning:
       discard xrEndSession(session)
-      sessionRunning = false
     discard xrDestroySession(session)
     session = XrSession(XR_NULL_HANDLE)
+    sessionRunning = false
 
   if uint64(instance) != XR_NULL_HANDLE:
     discard xrDestroyInstance(instance)
     instance = XrInstance(XR_NULL_HANDLE)
 
+  systemId = XrSystemId(0)
   sessionState = xrSessionStateUnknown
+
+proc closeXr*() =
+  ## Tear down all OpenXR and GL resources. Idempotent; never raises.
+  teardownXrState()
+  clearXrLost()
+
+proc initXr*(appName: string) =
+  ## Initialize OpenXR. Call after windy's makeContextCurrent.
+  ## Uses glXGetCurrent* to extract the active OpenGL context info.
+  ## Fully retryable: clears stale state, and any partial failure tears down
+  ## to a never-initialized module state before re-raising.
+  if uint64(instance) != XR_NULL_HANDLE:
+    closeXr()
+  clearXrLost()
+
+  try:
+    # Create instance with OpenGL extension
+    var appInfo: XrApplicationInfo
+    appInfo.applicationName.setString(appName)
+    appInfo.applicationVersion = 1
+    appInfo.engineName.setString("xr.nim")
+    appInfo.engineVersion = 1
+    appInfo.apiVersion = XR_CURRENT_API_VERSION
+
+    var extensions = [cstring"XR_KHR_opengl_enable"]
+    var createInfo = XrInstanceCreateInfo(
+      `type`: XR_TYPE_INSTANCE_CREATE_INFO,
+      applicationInfo: appInfo,
+      enabledExtensionCount: 1,
+      enabledExtensionNames: addr extensions[0],
+    )
+
+    checkXr xrCreateInstance(addr createInfo, addr instance)
+
+    # Load extension functions
+    loadOpenGLExtension(instance)
+
+    # Get system (HMD)
+    var sysGetInfo = XrSystemGetInfo(
+      `type`: XR_TYPE_SYSTEM_GET_INFO,
+      formFactor: xrFormFactorHeadMountedDisplay.int32,
+    )
+    checkXr xrGetSystem(instance, addr sysGetInfo, addr systemId)
+
+    # Check OpenGL graphics requirements (required before session creation)
+    var graphicsReqs = XrGraphicsRequirementsOpenGLKHR(
+      `type`: XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_KHR,
+    )
+    checkXr xrGetOpenGLGraphicsRequirementsKHR(instance, systemId, addr graphicsReqs)
+
+    # Get current OpenGL context from GLX
+    let glxCtx = glXGetCurrentContext()
+    let glxDisplay = glXGetCurrentDisplay()
+    let glxDrawable = glXGetCurrentDrawable()
+
+    if glxCtx == nil:
+      raise XrError.newException("No current OpenGL context. Call window.makeContextCurrent() first.")
+    if glxDisplay == nil:
+      raise XrError.newException("No current X11 display")
+
+    # Query visualid from the current drawable's window attributes
+    var windowAttrs: XWindowAttributes
+    discard XGetWindowAttributes(glxDisplay, culong(glxDrawable), addr windowAttrs)
+
+    # Get the GLXFBConfig for the current context
+    var fbConfigId: int32
+    discard glXQueryContext(glxDisplay, glxCtx, GLX_FBCONFIG_ID, addr fbConfigId)
+
+    var screenNum: int32
+    discard glXQueryContext(glxDisplay, glxCtx, GLX_SCREEN, addr screenNum)
+
+    # Find matching FBConfig
+    var numConfigs: int32
+    let configs = glXGetFBConfigs(glxDisplay, screenNum, addr numConfigs)
+    var fbConfig: ptr GLXFBConfig = nil
+    if configs != nil:
+      for i in 0 ..< numConfigs:
+        let cfgPtr = cast[ptr ptr GLXFBConfig](cast[uint64](configs) + uint64(i) * uint64(sizeof(pointer)))
+        var thisId: int32
+        discard glXGetFBConfigAttrib(glxDisplay, cfgPtr[], GLX_FBCONFIG_ID, addr thisId)
+        if thisId == fbConfigId:
+          fbConfig = cfgPtr[]
+          break
+      discard XFree(configs)
+
+    # Query visualid from fbconfig
+    var visualId: int32
+    if fbConfig != nil:
+      discard glXGetFBConfigAttrib(glxDisplay, fbConfig, GLX_VISUAL_ID, addr visualId)
+
+    # Create session with OpenGL binding
+    var graphicsBinding = XrGraphicsBindingOpenGLXlibKHR(
+      `type`: XR_TYPE_GRAPHICS_BINDING_OPENGL_XLIB_KHR,
+      xDisplay: glxDisplay,
+      visualid: uint32(visualId),
+      glxFBConfig: fbConfig,
+      glxDrawable: glxDrawable,
+      glxContext: glxCtx,
+    )
+    var sessionCreateInfo = XrSessionCreateInfo(
+      `type`: XR_TYPE_SESSION_CREATE_INFO,
+      next: addr graphicsBinding,
+      systemId: systemId,
+    )
+    checkXr xrCreateSession(instance, addr sessionCreateInfo, addr session)
+  except CatchableError:
+    teardownXrState()
+    raise
 
 proc pollXrEvents*(): XrSessionState =
   ## Poll OpenXR events and return current session state.
-  ## Handles session state transitions automatically.
+  ## Handles session state transitions automatically. Never raises.
   var eventData: XrEventDataBuffer
   while true:
     eventData = XrEventDataBuffer(`type`: XR_TYPE_EVENT_DATA_BUFFER)
     let res = xrPollEvent(instance, addr eventData)
-    if res != 0: # XR_EVENT_UNAVAILABLE or error
+    if res < 0:
+      if isLossCode(res):
+        markXrLost()
+        sessionState = xrSessionStateLossPending
+      break
+    if res != 0: # XR_EVENT_UNAVAILABLE or other non-error
       break
 
     case eventData.`type`
@@ -187,23 +250,58 @@ proc pollXrEvents*(): XrSessionState =
 
       case sessionState
       of xrSessionStateReady:
-        var beginInfo = XrSessionBeginInfo(
-          `type`: XR_TYPE_SESSION_BEGIN_INFO,
-          primaryViewConfigurationType: xrViewConfigurationTypePrimaryStereo.int32,
-        )
-        checkXr xrBeginSession(session, addr beginInfo)
-        sessionRunning = true
+        try:
+          var beginInfo = XrSessionBeginInfo(
+            `type`: XR_TYPE_SESSION_BEGIN_INFO,
+            primaryViewConfigurationType: xrViewConfigurationTypePrimaryStereo.int32,
+          )
+          checkXr xrBeginSession(session, addr beginInfo)
+          sessionRunning = true
+        except CatchableError:
+          markXrLost()
+          sessionRunning = false
+          sessionState = xrSessionStateLossPending
       of xrSessionStateStopping:
-        checkXr xrEndSession(session)
-        sessionRunning = false
+        try:
+          checkXr xrEndSession(session)
+          sessionRunning = false
+        except CatchableError:
+          markXrLost()
+          sessionRunning = false
+          sessionState = xrSessionStateLossPending
       else:
         discard
     of XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING:
+      markXrLost()
       sessionRunning = false
+      sessionState = xrSessionStateLossPending
+    of XR_TYPE_EVENT_DATA_EVENTS_LOST:
+      # Dropped events are harmless here; the next poll re-reports state.
+      discard
     else:
       discard
 
   return sessionState
+
+proc xrSessionRunning*(): bool =
+  ## Whether xrBeginSession has succeeded and the session has not been ended.
+  sessionRunning
+
+proc xrInitialized*(): bool =
+  ## Whether an OpenXR instance handle is currently held.
+  uint64(instance) != XR_NULL_HANDLE
+
+proc currentSessionState*(): XrSessionState =
+  ## Latest session state observed by pollXrEvents.
+  sessionState
+
+proc shouldRunFrameLoop*(): bool =
+  ## sessionRunning and not lost and state is ready/synchronized/visible/focused.
+  sessionRunning and not xrLost() and xrShouldRunFrameLoop(sessionState)
+
+proc shouldRenderEyes*(): bool =
+  ## shouldRunFrameLoop and state is visible/focused.
+  shouldRunFrameLoop() and xrShouldRenderEyes(sessionState)
 
 proc createSwapchains*() =
   ## Create swapchains for stereo rendering. Call after session is created.

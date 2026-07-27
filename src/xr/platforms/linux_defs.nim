@@ -105,6 +105,7 @@ const
   XR_TYPE_FRAME_STATE* = 44'i32
   XR_TYPE_FRAME_BEGIN_INFO* = 46'i32
   XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW* = 48'i32
+  XR_TYPE_EVENT_DATA_EVENTS_LOST* = 49'i32
   XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING* = 51'i32
   XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED* = 52'i32
   XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO* = 55'i32
@@ -465,6 +466,11 @@ type
     `type`*: int32
     next*: pointer
     lossTime*: XrTime
+
+  XrEventDataEventsLost* = object
+    `type`*: int32
+    next*: pointer
+    lostEventCount*: uint32
 
   XrEventDataInteractionProfileChanged* = object
     `type`*: int32
