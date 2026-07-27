@@ -1,7 +1,8 @@
-import xr/common
+import std/math
+
 import vmath
 
-echo "Testing xr/common"
+import xr/common
 
 # XrResultCode values match OpenXR spec
 block:
@@ -105,4 +106,55 @@ block:
   doAssert m[3, 1] == 2.0
   doAssert m[3, 2] == 3.0
 
-echo "Success"
+# Symmetric FOV matches vmath perspective
+block:
+  const
+    a = 0.6'f32
+    b = 0.5'f32
+    nearZ = 0.05'f32
+    farZ = 100.0'f32
+    tol = 1e-5'f32
+  let
+    fov = XrFovf(angleLeft: -a, angleRight: a, angleDown: -b, angleUp: b)
+    got = fov.toProjectionMat4(nearZ, farZ)
+    fovyDeg = 2'f32 * b * 180'f32 / PI.float32
+    aspect = tan(a) / tan(b)
+    expected = perspective(fovyDeg, aspect, nearZ, farZ)
+  for col in 0 .. 3:
+    for row in 0 .. 3:
+      doAssert abs(got[col, row] - expected[col, row]) < tol
+
+# Asymmetric FOV sanity check
+block:
+  const
+    nearZ = 0.05'f32
+    farZ = 100.0'f32
+    tol = 1e-5'f32
+  let
+    fov = XrFovf(
+      angleLeft: -0.9'f32,
+      angleRight: 0.5'f32,
+      angleDown: -0.6'f32,
+      angleUp: 0.7'f32
+    )
+    m = fov.toProjectionMat4(nearZ, farZ)
+    expectedX = (tan(0.5'f32) + tan(-0.9'f32)) / (tan(0.5'f32) - tan(-0.9'f32))
+    expectedY = (tan(0.7'f32) + tan(-0.6'f32)) / (tan(0.7'f32) - tan(-0.6'f32))
+  doAssert m[2, 0] < 0'f32
+  doAssert abs(m[2, 0] - expectedX) < tol
+  doAssert abs(m[2, 1] - expectedY) < tol
+  doAssert m[0, 0] > 0'f32
+  doAssert m[1, 1] > 0'f32
+  doAssert m[2, 3] == -1'f32
+  doAssert m[3, 3] == 0'f32
+  let
+    halfWidth = (0.5'f32 - (-0.9'f32)) / 2'f32
+    halfHeight = (0.7'f32 - (-0.6'f32)) / 2'f32
+    symFov = XrFovf(
+      angleLeft: -halfWidth,
+      angleRight: halfWidth,
+      angleDown: -halfHeight,
+      angleUp: halfHeight
+    )
+    sym = symFov.toProjectionMat4(nearZ, farZ)
+  doAssert abs(sym[2, 0]) < tol

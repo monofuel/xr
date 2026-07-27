@@ -35,6 +35,7 @@ Nim OpenXR library for VR. Hand-written bindings, thin wrapper over the OpenXR C
 - OpenXR math types: `XrVector2f`, `XrVector3f`, `XrQuaternionf`, `XrPosef`, `XrFovf`
 - vmath converters: `toVec2`, `toVec3`, `toQuat`, `toMat4` (and reverse)
 - `XrPosef` -> `Mat4` for use with typical 3D rendering pipelines
+- `XrFovf` -> `Mat4` asymmetric projection matrix (`toProjectionMat4`, OpenGL -1..1 Z)
 
 ### FFI Bindings (linux_defs.nim)
 - ~45 core OpenXR C functions

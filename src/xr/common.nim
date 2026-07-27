@@ -1,3 +1,5 @@
+import std/math
+
 import vmath
 
 type
@@ -150,6 +152,33 @@ proc toMat4*(pose: XrPosef): Mat4 =
   result[3, 0] = p.x
   result[3, 1] = p.y
   result[3, 2] = p.z
+
+proc toProjectionMat4*(fov: XrFovf, nearZ, farZ: float32): Mat4 =
+  ## Builds an OpenXR asymmetric perspective projection matrix for OpenGL (-1..1 Z).
+  let
+    tanAngleLeft = tan(fov.angleLeft)
+    tanAngleRight = tan(fov.angleRight)
+    tanAngleDown = tan(fov.angleDown)
+    tanAngleUp = tan(fov.angleUp)
+    tanAngleWidth = tanAngleRight - tanAngleLeft
+    tanAngleHeight = tanAngleUp - tanAngleDown
+    offsetZ = nearZ
+  result[0, 0] = 2'f32 / tanAngleWidth
+  result[0, 1] = 0'f32
+  result[0, 2] = 0'f32
+  result[0, 3] = 0'f32
+  result[1, 0] = 0'f32
+  result[1, 1] = 2'f32 / tanAngleHeight
+  result[1, 2] = 0'f32
+  result[1, 3] = 0'f32
+  result[2, 0] = (tanAngleRight + tanAngleLeft) / tanAngleWidth
+  result[2, 1] = (tanAngleUp + tanAngleDown) / tanAngleHeight
+  result[2, 2] = -(farZ + offsetZ) / (farZ - nearZ)
+  result[2, 3] = -1'f32
+  result[3, 0] = 0'f32
+  result[3, 1] = 0'f32
+  result[3, 2] = -(farZ * (nearZ + offsetZ)) / (farZ - nearZ)
+  result[3, 3] = 0'f32
 
 proc isSuccess*(code: XrResultCode): bool =
   code.int >= 0

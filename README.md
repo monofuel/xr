@@ -102,7 +102,10 @@ OpenXR math types convert to/from [vmath](https://github.com/treeform/vmath) typ
 let pos: Vec3 = controller.gripPose.position.toVec3()
 let rot: Quat = controller.gripPose.orientation.toQuat()
 let viewMatrix: Mat4 = view.pose.toMat4()
+let projMatrix: Mat4 = view.fov.toProjectionMat4(0.05, 1000.0)
 ```
+
+Each eye needs its own projection built from that view's `XrFovf` because VR frustums are asymmetric.
 
 ## Tests
 
@@ -120,7 +123,7 @@ nim r tests/manual_controllers.nim
 ```
 src/
   xr.nim                       # entry point, platform dispatch
-  xr/common.nim                # enums, math types, vmath converters
+  xr/common.nim                # enums, math types, vmath converters, projection math
   xr/internal.nim              # error checking (checkXr)
   xr/platforms/
     linux_defs.nim             # C FFI bindings, structs, constants
