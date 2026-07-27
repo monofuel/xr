@@ -19,6 +19,19 @@ nix develop
 nimby sync -g nimby.lock   # or: make build
 ```
 
+### Standalone vs workspace builds
+
+Two ways to build, depending on how this repo is checked out:
+
+- **Standalone:** `make test` / `make build` run `nimby sync -g nimby.lock`, which generates a local `nim.cfg` pointing at `~/.nimby/pkgs`.
+- **Workspace:** when this repo sits as a sibling next to `vmath/`, `windy/`, `pixie/`, `opengl/`, etc., with a parent `../nim.cfg`, that parent supplies the `--path` entries. `make` detects `../nim.cfg` and skips `nimby sync`. Do not keep a stale local `nim.cfg` (it is gitignored); delete it if present — it would shadow the workspace paths with older locked copies.
+
+```sh
+# workspace: ensure no local nim.cfg is shadowing the parent
+rm -f nim.cfg
+make test
+```
+
 ## Usage
 
 ```nim

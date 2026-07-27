@@ -1,9 +1,16 @@
 .PHONY: test integration-test build clean
 
+SHELL := bash
+.SHELLFLAGS := -o pipefail -c
+
 NIM_TEST_FLAGS ?= --hints:off --warnings:off
 
 nim.cfg: nimby.lock
-	nimby sync -g nimby.lock
+	@if [ -f ../nim.cfg ]; then \
+		echo "Workspace ../nim.cfg detected; using sibling package paths (skipping nimby sync)."; \
+	else \
+		nimby sync -g nimby.lock; \
+	fi
 
 build: nim.cfg
 
