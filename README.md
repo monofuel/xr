@@ -107,6 +107,16 @@ let projMatrix: Mat4 = view.fov.toProjectionMat4(0.05, 1000.0)
 
 Each eye needs its own projection built from that view's `XrFovf` because VR frustums are asymmetric.
 
+## SteamVR Overlays (Optional)
+
+For floating overlays rendered on top of SteamVR Home or running VR games, import the opt-in submodule `xr/overlay`:
+
+```nim
+import xr/overlay
+```
+
+`src/xr.nim` never imports `xr/overlay`, so standard OpenXR apps incur zero compile or link cost. SteamVR's OpenXR runtime does not yet implement the provisional `XR_EXTX_overlay` extension, so `xr/overlay` dynamically loads SteamVR's `libopenvr_api.so` at runtime via `std/dynlib` and wraps `IVROverlay` + `IVRSystem` with `vmath` types.
+
 ## Tests
 
 ```sh
@@ -125,11 +135,13 @@ src/
   xr.nim                       # entry point, platform dispatch
   xr/common.nim                # enums, math types, vmath converters, projection math
   xr/internal.nim              # error checking (checkXr)
+  xr/overlay.nim               # opt-in SteamVR overlay support (dynamic OpenVR IVROverlay)
   xr/platforms/
     linux_defs.nim             # C FFI bindings, structs, constants
     linux.nim                  # session, rendering, input implementation
 tests/
   test_common.nim              # unit tests
+  test_overlay.nim             # offline overlay math and ABI tests
   manual_headset.nim           # headset rendering test
   manual_controllers.nim       # controller input test
 docs/
